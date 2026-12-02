@@ -22,6 +22,7 @@ add_executable(${PROJECT_NAME} src/main.c)
 target_link_libraries(${PROJECT_NAME}
   vita2d
   freetype
+  bz2
   png
   jpeg
   z
@@ -36,6 +37,8 @@ target_link_libraries(${PROJECT_NAME}
   ScePvf_stub
   SceCommonDialog_stub
   SceAppUtil_stub
+  SceAppMgr_stub
+  SceSharedFb_stub
 )
 
 vita_create_self(${PROJECT_NAME}.self ${PROJECT_NAME})
