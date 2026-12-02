@@ -39,6 +39,8 @@ Sinon, pousse le dépôt sur GitHub : le workflow `.github/workflows/build.yml` 
 
 ## Installer sur la Vita
 
+La dernière version compilée est toujours disponible ici : [rota.vpk](https://github.com/ergot-lef/rota/releases/download/dev/rota.vpk).
+
 Copie `rota.vpk` sur la console (VitaShell, FTP ou USB), puis installe-le depuis VitaShell.
 
 ## Régénérer la carte et les pays

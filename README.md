@@ -39,6 +39,8 @@ Or push the repository to GitHub: the `.github/workflows/build.yml` workflow bui
 
 ## Install on the Vita
 
+The latest build is always available here: [rota.vpk](https://github.com/ergot-lef/rota/releases/download/dev/rota.vpk).
+
 Copy `rota.vpk` to the console (VitaShell, FTP or USB) and install it from VitaShell.
 
 ## Regenerate the map and countries
