@@ -15,6 +15,8 @@ Un jeu façon *Plague Inc.* version 2026 pour **PS Vita** (homebrew, vita2d). Tu
 - **5 générateurs de chaos** : on tape pour lancer les cycles, paliers à 25/50/100… (vitesse ×2), managers pour automatiser, achat ×1/×10/×100.
 - **Actu générée** à partir de 36 modèles de titres à trous, avec bandeau défilant et « FLASH SPÉCIAL ».
 - **Cartes coup de théâtre**, une tous les 30 jours.
+- **Musique générée en direct** (aucun fichier son) : drone d'angoisse, basse et arpèges dont le tempo suit la panique, battement de cœur puis tic-tac quand la riposte approche, bruitages.
+- **Montée de tension** : compte à rebours (peu fiable) de la riposte, alertes à 25/50/75/90 %, vignette rouge qui bat au rythme du cœur.
 - **Prestige** : des héritages gagnés en fin de partie (+5 % de chaos chacun), et un réseau souterrain qui produit pendant l'absence du joueur (sauvegarde dans `ux0:data/rota/`).
 
 ## Commandes

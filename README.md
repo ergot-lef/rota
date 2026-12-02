@@ -15,6 +15,8 @@ A 2026-style *Plague Inc.*-like for the **PS Vita** (homebrew, vita2d). You are 
 - **5 chaos generators**: tap to run cycles, milestones at 25/50/100… (×2 speed), managers to automate, buy ×1/×10/×100.
 - **Generated news** from 36 fill-in headline templates, with a scrolling ticker and "FLASH SPÉCIAL" breaking news.
 - **Plot-twist cards**, one every 30 days.
+- **Live-generated music** (no sound files): a dread drone, bass and arpeggios whose tempo follows panic, a heartbeat then ticking as the response nears, sound effects.
+- **Rising tension**: an (unreliable) countdown to the global response, alerts at 25/50/75/90%, a red vignette pulsing with the heartbeat.
 - **Prestige**: legacies earned at the end of a run (+5% chaos each), plus an underground network that produces while you're away (saved in `ux0:data/rota/`).
 
 ## Controls

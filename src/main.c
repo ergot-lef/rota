@@ -15,6 +15,7 @@
 
 #include "pays_data.h"
 #include "contenu.h"
+#include "audio.h"
 
 /* Accès aux points pré-calculés de chaque pays */
 #define PAYS_DEF_DOT_X(d) ((float)PAYS_DOTS[(d) * 2])
@@ -43,8 +44,31 @@
 static uint32_t alpha(uint32_t c, int a) { return (c & 0x00FFFFFF) | ((uint32_t)a << 24); }
 
 /* ---------- Ressources ---------- */
-static vita2d_texture *tex_carte;
+static vita2d_texture *tex_carte, *tex_point, *tex_halo;
 static vita2d_font *police;
+
+/* Petites textures générées : un point et un halo, dessinés teintés (4 sommets au lieu d'un cercle à 100 segments) */
+static vita2d_texture *texture_ronde(int taille, float durete) {
+    vita2d_texture *t = vita2d_create_empty_texture(taille, taille);
+    if (!t) return NULL;
+    uint32_t *px = vita2d_texture_get_datap(t);
+    int stride = vita2d_texture_get_stride(t) / 4;
+    float c = (taille - 1) / 2.0f;
+    for (int y = 0; y < taille; y++) for (int x = 0; x < taille; x++) {
+        float d = sqrtf((x - c) * (x - c) + (y - c) * (y - c)) / c;
+        float a = d >= 1 ? 0 : (durete > 0 ? fminf(1, (1 - d) * durete) : (1 - d) * (1 - d));
+        px[y * stride + x] = ((uint32_t)(a * 255) << 24) | 0x00FFFFFF;
+    }
+    return t;
+}
+static void point(float x, float y, float r, uint32_t c) {
+    float e = r * 2 / 16.0f;
+    vita2d_draw_texture_tint_scale(tex_point, x - r, y - r, e, e, c);
+}
+static void halo(float x, float y, float r, uint32_t c) {
+    float e = r * 2 / 64.0f;
+    vita2d_draw_texture_tint_scale(tex_halo, x - r, y - r, e, e, c);
+}
 
 /* ---------- Entrées ---------- */
 static int touche_x, touche_y, touche_on, touche_tap, touche_prec;
@@ -133,7 +157,7 @@ static int mode_achat = 1; /* 1, 10, 100 */
 
 static int jour, vitesse = 1, pause_jeu;
 static double t_jour;
-static float detection, riposte, geo, biais_riposte; /* geo : facteur géopolitique sur la riposte */
+static float detection, riposte, geo, biais_riposte, vitesse_riposte; /* geo : facteur géopolitique sur la riposte */
 static int riposte_lancee, remede_deploye, cartes_theatre, jour_remede;
 static float panique_mondiale, touche_mondial;
 static int pays_touches, victoire;
@@ -212,10 +236,12 @@ static void evenement(void) {
                 case 'E': r = ENTREPRISES[rndi(NB_ENTREPRISES)]; break;
                 case 'D': r = DUREES[rndi(NB_DUREES)]; break;
             }
-            o += snprintf(out + o, sizeof out - o, "%s", r); s += 2;
+            int n = snprintf(out + o, sizeof out - o, "%s", r);
+            o += n; if (o > 190) o = 190;
+            s += 2;
         } else out[o++] = *s;
     }
-    out[o] = 0;
+    out[o < 199 ? o : 199] = 0;
     ajouter_actu(out);
     for (int i = 0; i < NB_PAYS; i++) pays[i].panique = fminf(1, fmaxf(0, pays[i].panique + T->panique * (pays[i].inf > 0 ? 1 : 0.3f)));
     if (riposte_lancee && !remede_deploye) riposte = fmaxf(0, riposte + T->riposte * 0.5f);
@@ -225,7 +251,7 @@ static void evenement(void) {
     int ip = idx_pays_nom(P);
     if (ip >= 0) onde(PAYS_DEF[ip].cx, PAYS_DEF[ip].cy, T->riposte > 0 ? C_CYAN : C_ROUGE);
     if (T->type == 2) {
-        flash_on = 1; secousse = 8;
+        flash_on = 1; secousse = 8; son(SFX_ALARME);
         snprintf(flash_txt, sizeof flash_txt, "%s", out);
         snprintf(flash_tag, sizeof flash_tag, "JOUR %d · EN DIRECT", jour);
         flash_panique = T->panique; flash_riposte = T->riposte;
@@ -260,7 +286,7 @@ static void nouvelle_partie(void) {
         chaos += bonus_reseau;
     }
     jour = 0; t_jour = 0; vitesse = 1; pause_jeu = 0;
-    detection = riposte = 0; geo = 1; biais_riposte = 0.7f + rndf() * 0.6f; riposte_lancee = remede_deploye = 0; cartes_theatre = 0;
+    detection = riposte = 0; vitesse_riposte = 0; geo = 1; biais_riposte = 0.7f + rndf() * 0.6f; riposte_lancee = remede_deploye = 0; cartes_theatre = 0;
     nb_actu = 0; flash_on = 0; victoire = 0; mode_achat = 1; onglet = ONG_CARTE;
 }
 
@@ -346,14 +372,32 @@ static void tick_jour(void) {
         if (detection >= 1) {
             riposte_lancee = 1;
             ajouter_actu("L'ONU déclare l'état d'urgence mondial : la riposte commence");
-            flash_on = 1; secousse = 10;
+            flash_on = 1; secousse = 10; son(SFX_ALARME);
             snprintf(flash_txt, sizeof flash_txt, "Le monde a compris : une riposte mondiale est lancée contre la %s", SOUCHES[souche].nom);
             snprintf(flash_tag, sizeof flash_tag, "JOUR %d · ALERTE MONDIALE", jour);
             flash_panique = 0.05f; flash_riposte = 0.05f;
         }
     } else if (!remede_deploye) {
         float vit = 0.0062f * geo * (1 + 1.5f * panique_mondiale) * fmaxf(0.3f, 1 - m_discret * 0.8f);
-        riposte += vit;
+        float avant = riposte;
+        riposte += vit; vitesse_riposte = vit;
+        static const float SEUILS[4] = {0.25f, 0.5f, 0.75f, 0.9f};
+        static const char *ALERTES[4] = {
+            "Les labos du monde entier mettent en commun leurs données",
+            "Fuite : la riposte aurait localisé l'origine du phénomène",
+            "Les gouvernements préparent un plan d'éradication",
+            "DERNIÈRE CHANCE : la riposte mondiale est presque prête",
+        };
+        for (int k = 0; k < 4; k++) if (avant < SEUILS[k] && riposte >= SEUILS[k]) {
+            ajouter_actu(ALERTES[k]); secousse = 6 + k * 2; son(SFX_ALARME);
+            if (origine >= 0) onde(PAYS_DEF[origine].cx, PAYS_DEF[origine].cy, C_CYAN);
+            if (k == 3) {
+                flash_on = 1;
+                snprintf(flash_txt, sizeof flash_txt, "%s", ALERTES[k]);
+                snprintf(flash_tag, sizeof flash_tag, "JOUR %d · ALERTE", jour);
+                flash_panique = 0.05f; flash_riposte = 0.0f;
+            }
+        }
         if (riposte >= 1) {
             riposte = 1; remede_deploye = 1; jour_remede = jour;
             ajouter_actu("La riposte mondiale est déployée partout : le chaos recule");
@@ -363,7 +407,7 @@ static void tick_jour(void) {
     if (souche2 < 0 && panique_mondiale > 0.25f && rndf() < 0.02f) {
         do souche2 = rndi(NB_SOUCHES); while (souche2 == souche);
         char s[160]; snprintf(s, sizeof s, "Effet domino : la crise %s se déclenche dans la foulée", SOUCHES[souche2].nom);
-        flash_on = 1; secousse = 10;
+        flash_on = 1; secousse = 10; son(SFX_CASCADE);
         snprintf(flash_txt, sizeof flash_txt, "%s", s);
         snprintf(flash_tag, sizeof flash_tag, "JOUR %d · CASCADE", jour);
         flash_panique = 0.08f; flash_riposte = 0.03f;
@@ -438,11 +482,11 @@ static void dessiner_carte(int avec_infection) {
         if (p->inf <= 0 && p->gueri <= 0) continue;
         int n = (int)ceilf(p->inf * D->ndots);
         if (p->inf > 0 && n < 1) n = 1;
-        if (p->inf > 0.25f) vita2d_draw_fill_circle(D->cx + sx, D->cy + sy, 6 + 30 * p->inf * fminf(1, D->ndots / 25.0f), alpha(C_ROUGE, 28));
+        if (p->inf > 0.15f) halo(D->cx + sx, D->cy + sy, 10 + 40 * p->inf * fminf(1, D->ndots / 20.0f), alpha(C_ROUGE, 110));
         for (int k = 0; k < D->ndots; k++) {
             float x = PAYS_DEF_DOT_X(D->dot0 + k) + sx, y = PAYS_DEF_DOT_Y(D->dot0 + k) + sy;
-            if (k < n) vita2d_draw_fill_circle(x, y, 2.2f, C_ROUGE);
-            else if (remede_deploye && k < (int)(p->gueri * D->ndots)) vita2d_draw_fill_circle(x, y, 1.6f, C_BLEU_GUERI);
+            if (k < n) point(x, y, 2.4f, C_ROUGE);
+            else if (remede_deploye && k < (int)(p->gueri * D->ndots)) point(x, y, 1.8f, C_BLEU_GUERI);
         }
         if (p->ferme && D->hubx >= 0) cadre(D->hubx - 4 + sx, D->huby - 4 + sy, 8, 8, C_AMBRE);
     }
@@ -458,7 +502,7 @@ static void dessiner_carte(int avec_infection) {
         }
         float t = v->t, u = 1 - t;
         float x = u * u * v->x0 + 2 * u * t * mx + t * t * v->x1, y = u * u * v->y0 + 2 * u * t * my + t * t * v->y1;
-        vita2d_draw_fill_circle(x, y, 3, C_TEXTE);
+        point(x, y, 3, C_TEXTE);
     }
     for (int i = 0; i < MAX_ONDES; i++) if (ondes[i].actif) {
         int a = (int)(160 * (1 - ondes[i].r / 140));
@@ -470,8 +514,8 @@ static void dessiner_carte(int avec_infection) {
     }
     for (int b = 0; b < MAX_BULLES; b++) if (bulles[b].actif) {
         float pulse = 1 + 0.12f * sinf(t_global * 6 + b);
-        vita2d_draw_fill_circle(bulles[b].x, bulles[b].y, 20 * pulse, alpha(C_ROUGE, 60));
-        vita2d_draw_fill_circle(bulles[b].x, bulles[b].y, 14, C_ROUGE);
+        halo(bulles[b].x, bulles[b].y, 30 * pulse, alpha(C_ROUGE, 160));
+        point(bulles[b].x, bulles[b].y, 14, C_ROUGE);
         texte_c(bulles[b].x, bulles[b].y + 5, 13, C_NOIR, "+");
     }
 }
@@ -510,6 +554,22 @@ static void jauge(int x, int y, int w, const char *nom, float v, uint32_t c, con
     texte(x, y, 12, C_DISCRET, nom);
     texte_d(x + w, y, 12, c, val);
     rect(x, y + 5, w, 6, C_BARRE); rect(x, y + 5, (int)(w * fminf(1, fmaxf(0, v))), 6, c);
+}
+
+/* Vignette rouge qui bat au rythme du cœur quand la riposte approche */
+static void vignette_stress(void) {
+    float d = riposte_lancee ? (remede_deploye ? 1 : riposte) : 0;
+    if (d < 0.35f) return;
+    float ph = au_battement;
+    float puls = (ph < 0.12f ? 1 - ph / 0.12f : 0) + (ph > 0.5f && ph < 0.62f ? 1 - (ph - 0.5f) / 0.12f : 0) * 0.7f;
+    float force = (d - 0.35f) / 0.65f * (0.45f + 0.55f * puls);
+    for (int i = 0; i < 10; i++) {
+        int a = (int)(force * 60 * (10 - i) / 10.0f);
+        uint32_t c = alpha(C_ROUGE, a);
+        int e = 6 + i * 6;
+        rect(0, 0, SW, e, c); rect(0, SH - e, SW, e, c);
+        rect(0, 0, e, SH, c); rect(SW - e, 0, e, SH, c);
+    }
 }
 
 static void barre_actu(void) {
@@ -551,10 +611,24 @@ static void ecran_carte(void) {
             onde(480, 270, C_AMBRE); secousse = 6;
         }
     }
+    /* compte à rebours (estimation biaisée, volontairement peu fiable) */
+    if (riposte_lancee && !remede_deploye && vitesse_riposte > 0) {
+        int jours = (int)((1 - riposte) / vitesse_riposte * (0.8f + 0.4f * biais_riposte));
+        snprintf(s, sizeof s, "RIPOSTE TOTALE DANS ~%d JOURS", jours);
+        int clign = riposte > 0.75f && ((int)(t_global * 3) % 2 == 0);
+        int w = largeur(15, s) + 32;
+        rect(480 - w / 2, 54, w, 30, clign ? C_ROUGE : C_PANNEAU);
+        cadre(480 - w / 2, 54, w, 30, C_ROUGE);
+        texte_c(480, 75, 15, clign ? C_NOIR : C_ROSE, s);
+    } else if (remede_deploye) {
+        int w = 380;
+        rect(480 - w / 2, 54, w, 30, RGBA8(11, 34, 51, 240)); cadre(480 - w / 2, 54, w, 30, C_CYAN);
+        texte_c(480, 75, 15, C_CYAN, "LE REMÈDE EST DÉPLOYÉ — TIENS BON");
+    }
     /* bulles */
     if (touche_tap) for (int b = 0; b < MAX_BULLES; b++) if (bulles[b].actif) {
         float dx = touche_x - bulles[b].x, dy = touche_y - bulles[b].y;
-        if (dx * dx + dy * dy < 26 * 26) { gagner_chaos(bulles[b].val); bulles[b].actif = 0; onde(bulles[b].x, bulles[b].y, C_ROUGE); }
+        if (dx * dx + dy * dy < 30 * 30) { gagner_chaos(bulles[b].val); bulles[b].actif = 0; onde(bulles[b].x, bulles[b].y, C_ROUGE); son(SFX_BULLE); }
     }
 }
 
@@ -606,10 +680,10 @@ static void ecran_gens(void) {
         bouton(578, y + 10, 210, 54, ok ? C_ROUGE : C_BARRE, ok ? C_ROUGE : C_BORD, ok ? C_NOIR : C_DISCRET, 13, s);
         if (ok && tap_dans(578, y + 10, 210, 54)) {
             int avant = gen_nb[g];
-            chaos -= cout; gen_nb[g] += n;
+            chaos -= cout; gen_nb[g] += n; son(SFX_ACHAT);
             for (int k = 0; k < NB_PALIERS; k++) if (avant < PALIERS[k] && gen_nb[g] >= PALIERS[k]) {
                 char t[120]; snprintf(t, sizeof t, "Palier atteint : %s deux fois plus rapides", G->nom);
-                ajouter_actu(t); secousse = 5; onde(480, 272, C_AMBRE);
+                ajouter_actu(t); secousse = 5; onde(480, 272, C_AMBRE); son(SFX_PALIER);
             }
         }
         if (!gen_manager[g]) {
@@ -673,7 +747,7 @@ static void ecran_evol(void) {
         int ok = chaos >= cout;
         bouton(x + 16, 444, 246, 44, ok ? C_ROUGE : C_BARRE, ok ? C_ROUGE : C_BORD, ok ? C_NOIR : C_DISCRET, 15, s);
         if (ok && tap_dans(x + 16, 444, 246, 44)) {
-            chaos -= cout; achete[mut_sel] = 1; nb_achetees++; recalculer_mutations();
+            chaos -= cout; achete[mut_sel] = 1; nb_achetees++; recalculer_mutations(); son(SFX_MUTATION);
             char t[160]; snprintf(t, sizeof t, "Mutation : %s", M->nom); ajouter_actu(t);
             if (origine >= 0) onde(PAYS_DEF[origine].cx, PAYS_DEF[origine].cy, C_ROUGE);
         }
@@ -708,7 +782,7 @@ static void ecran_titre(void) {
     float r = t_global * 0.8f;
     for (int i = 0; i < 3; i++) {
         float a = r + i * 2.094f;
-        vita2d_draw_fill_circle(480 + cosf(a) * 200, 200 + sinf(a) * 70, 5, C_ROUGE);
+        point(480 + cosf(a) * 200, 200 + sinf(a) * 70, 5, C_ROUGE);
     }
     texte_c(480, 230, 84, C_TEXTE, "ROTA");
     texte_c(480, 272, 16, C_ROSE, "Tu es le chaos. Le monde va essayer de t'arrêter.");
@@ -791,12 +865,15 @@ static void ecran_fin(void) {
 }
 
 int main(void) {
-    vita2d_init();
+    vita2d_init_advanced(8 * 1024 * 1024);
     vita2d_set_clear_color(C_FOND);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_DIGITAL);
     tex_carte = vita2d_load_PNG_file("app0:map.png");
     police = vita2d_load_font_file("app0:font.otf");
+    tex_point = texture_ronde(16, 3.0f);
+    tex_halo = texture_ronde(64, 0);
+    audio_demarrer();
     srand((unsigned)time(NULL));
     charger();
 
@@ -807,6 +884,9 @@ int main(void) {
         if (dt > 0.1f) dt = 0.1f;
         avant = maintenant;
         lire_entrees();
+        au_mode = ecran == ECR_JEU ? 1 : (ecran == ECR_FIN ? 2 : 0);
+        au_panique = panique_mondiale;
+        au_danger = riposte_lancee ? (remede_deploye ? 1.0f : riposte) : 0;
 
         vita2d_start_drawing();
         vita2d_clear_screen();
@@ -820,6 +900,7 @@ int main(void) {
                 if (btn_appui & SCE_CTRL_RTRIGGER) onglet = (onglet + 1) % 3;
                 if (btn_appui & SCE_CTRL_START) pause_jeu = !pause_jeu;
                 dessiner_carte(1);
+                vignette_stress();
                 if (flash_on) { ecran_flash(); break; }
                 barre_haut();
                 if (onglet == ONG_CARTE) ecran_carte();
