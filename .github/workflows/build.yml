@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compiler
         run: |
+          ls $VITASDK/arm-vita-eabi/lib | grep -iE "sharedfb|appmgr" || true
           cmake -S . -B build
           cmake --build build -j2
       - uses: actions/upload-artifact@v4

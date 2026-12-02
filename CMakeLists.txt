@@ -38,7 +38,6 @@ target_link_libraries(${PROJECT_NAME}
   SceCommonDialog_stub
   SceAppUtil_stub
   SceAppMgr_stub
-  SceSharedFb_stub
 )
 
 vita_create_self(${PROJECT_NAME}.self ${PROJECT_NAME})
